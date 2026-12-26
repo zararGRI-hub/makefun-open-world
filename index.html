@@ -1,0 +1,98 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Emberfall Isle — Open World</title>
+<style>body{margin:0;background:#0b1020;overflow:hidden;font-family:system-ui}canvas{display:block;margin:auto}</style></head>
+<body><canvas id="c" width="1280" height="720"></canvas>
+<script>
+const cv=document.getElementById('c'),x=cv.getContext('2d');
+const W=4200,H=3000;let seed=7;const rnd=()=>{seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff};
+// world gen: island heightfield
+const grid=[];for(let j=0;j<75;j++){grid[j]=[];for(let i=0;i<105;i++){const dx=(i-52)/48,dy=(j-37)/33;grid[j][i]=Math.max(0,1.15-dx*dx-dy*dy)+rnd()*.18}}
+const height=(px,py)=>{const i=Math.max(0,Math.min(104,px/40|0)),j=Math.max(0,Math.min(74,py/40|0));return grid[j][i]};
+const trees=[],rocks=[],flowers=[];
+for(let n=0;n<2600;n++){const px=rnd()*W,py=rnd()*H,h=height(px,py);if(h>.32&&h<.85)trees.push([px,py,14+rnd()*22,rnd()])}
+for(let n=0;n<500;n++){const px=rnd()*W,py=rnd()*H;if(height(px,py)>.25)rocks.push([px,py,6+rnd()*14])}
+for(let n=0;n<900;n++){const px=rnd()*W,py=rnd()*H,h=height(px,py);if(h>.3&&h<.7)flowers.push([px,py,rnd()])}
+const places=[
+ {name:'Ember Port',x:700,y:2250,c:'#f59e0b',icon:'⚓',desc:'harbor town'},
+ {name:'Lantern Village',x:1500,y:1650,c:'#fbbf24',icon:'🏮',desc:'lantern makers'},
+ {name:'Sunspire Tower',x:2350,y:950,c:'#e879f9',icon:'🗼',desc:'ancient tower'},
+ {name:'Crystal Falls',x:3050,y:1500,c:'#38bdf8',icon:'💧',desc:'waterfall'},
+ {name:'Dragonroost Peak',x:2500,y:520,c:'#f87171',icon:'🐉',desc:'summit'},
+ {name:'Mushroom Hollow',x:1150,y:850,c:'#a78bfa',icon:'🍄',desc:'glowing grove'},
+ {name:'Windmill Fields',x:3350,y:2150,c:'#4ade80',icon:'🌾',desc:'farms'}];
+const roads=[[0,1],[1,2],[1,5],[2,4],[2,3],[3,6],[1,6],[0,6]];
+const quests=[
+ {t:'Deliver the harbor lantern to Lantern Village',from:0,to:1},
+ {t:'Carry village crystals to Sunspire Tower',from:1,to:2},
+ {t:'Bring tower spring-water from Crystal Falls',from:2,to:3},
+ {t:'Take the falls harvest to Windmill Fields',from:3,to:6},
+ {t:'Return the windmill sails to Ember Port',from:6,to:0}];
+let qi=0,carrying=false,gold=0,done=false;
+const P={x:700,y:2250,vx:0,vy:0,dir:0,vehicle:false,hp:100};
+const keys={};addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=1;if(e.key.toLowerCase()==='e')interact();if(e.key.toLowerCase()==='m')showMap=!showMap});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=0);
+let showMap=false,t=0,msg='WASD move · Shift run · E interact / mount horse · M map';
+function interact(){const q=quests[qi];if(done)return;
+ const near=i=>Math.hypot(P.x-places[i].x,P.y-places[i].y)<130;
+ if(!carrying&&near(q.from)){carrying=true;msg='Picked up cargo. Follow the golden route to '+places[q.to].name}
+ else if(carrying&&near(q.to)){carrying=false;gold+=40;qi++;if(qi>=quests.length){done=true;msg='🏆 All deliveries complete! You are Emberfall Isle’s master courier. Gold: '+gold}else msg='Delivered! +40 gold. Next: '+quests[qi].t}
+ else{P.vehicle=!P.vehicle;msg=P.vehicle?'🐴 Riding Ember, your horse — much faster!':'On foot'}}
+function tileColor(h){return h<.22?'#1d4ed8':h<.3?'#38bdf8':h<.36?'#fde68a':h<.62?'#4ade80':h<.8?'#22c55e':h<.95?'#78716c':'#f8fafc'}
+function draw(){
+ t+=.016;const sp=(P.vehicle?7.5:keys.shift?4.6:3.1);
+ let mx=(keys.d?1:0)-(keys.a?1:0),my=(keys.s?1:0)-(keys.w?1:0);
+ if(mx||my){const l=Math.hypot(mx,my);P.x+=mx/l*sp;P.y+=my/l*sp;P.dir=Math.atan2(my,mx)}
+ P.x=Math.max(60,Math.min(W-60,P.x));P.y=Math.max(60,Math.min(H-60,P.y));
+ const camX=Math.max(0,Math.min(W-1280,P.x-640)),camY=Math.max(0,Math.min(H-720,P.y-360));
+ // terrain
+ for(let j=0;j<19;j++)for(let i=0;i<33;i++){const px=camX+i*40,py=camY+j*40;x.fillStyle=tileColor(height(px,py));x.fillRect(i*40-(camX%40),j*40-(camY%40),41,41)}
+ // roads
+ x.strokeStyle='#d6a860';x.lineWidth=16;x.lineCap='round';
+ for(const[a,b]of roads){x.beginPath();x.moveTo(places[a].x-camX,places[a].y-camY);
+  x.quadraticCurveTo((places[a].x+places[b].x)/2-camX+120,(places[a].y+places[b].y)/2-camY-90,places[b].x-camX,places[b].y-camY);x.stroke()}
+ // quest route
+ if(!done){const q=quests[qi],dest=carrying?places[q.to]:places[q.from];
+  x.strokeStyle='rgba(250,204,21,.9)';x.lineWidth=4;x.setLineDash([14,10]);x.lineDashOffset=-t*40;
+  x.beginPath();x.moveTo(P.x-camX,P.y-camY);x.lineTo(dest.x-camX,dest.y-camY);x.stroke();x.setLineDash([]);
+  const bob=Math.sin(t*4)*8;x.font='34px serif';x.fillText('⭐',dest.x-camX-17,dest.y-camY-70+bob)}
+ // nature
+ for(const[px,py]of flowers){const sx=px-camX,sy=py-camY;if(sx>-10&&sx<1290&&sy>-10&&sy<730){x.fillStyle=['#f472b6','#facc15','#fff'][px%3|0];x.beginPath();x.arc(sx,sy,3,0,7);x.fill()}}
+ for(const[px,py,r]of rocks){const sx=px-camX,sy=py-camY;if(sx>-30&&sx<1310&&sy>-30&&sy<750){x.fillStyle='#6b7280';x.beginPath();x.arc(sx,sy,r,0,7);x.fill();x.fillStyle='#9ca3af';x.beginPath();x.arc(sx-r*.3,sy-r*.3,r*.55,0,7);x.fill()}}
+ for(const[px,py,s,k]of trees){const sx=px-camX,sy=py-camY;if(sx>-50&&sx<1330&&sy>-60&&sy<780){
+  x.fillStyle='#92400e';x.fillRect(sx-3,sy,6,s*.7);
+  x.fillStyle=k<.15?'#f472b6':k<.3?'#f59e0b':'#15803d';x.beginPath();x.arc(sx,sy-s*.35,s*.62,0,7);x.fill();
+  x.fillStyle='rgba(255,255,255,.18)';x.beginPath();x.arc(sx-s*.2,sy-s*.55,s*.3,0,7);x.fill()}}
+ // places
+ for(const p of places){const sx=p.x-camX,sy=p.y-camY;if(sx<-160||sx>1440||sy<-160||sy>880)continue;
+  for(let b=0;b<5;b++){const bx=sx-70+b*35,by=sy+((b*37)%50)-25;x.fillStyle='#fef3c7';x.fillRect(bx,by,28,24);x.fillStyle='#b45309';x.beginPath();x.moveTo(bx-3,by);x.lineTo(bx+14,by-16);x.lineTo(bx+31,by);x.fill()}
+  x.font='30px serif';x.fillText(p.icon,sx-15,sy-48);
+  x.font='bold 17px system-ui';x.fillStyle='rgba(0,0,0,.55)';const w=x.measureText(p.name).width;x.fillRect(sx-w/2-7,sy-42,w+14,24);
+  x.fillStyle='#fff';x.fillText(p.name,sx-w/2,sy-25)}
+ // player / horse
+ const px=P.x-camX,py=P.y-camY;
+ if(P.vehicle){x.font='46px serif';x.fillText('🐴',px-24,py+8)}
+ x.fillStyle='rgba(0,0,0,.3)';x.beginPath();x.ellipse(px,py+16,15,6,0,0,7);x.fill();
+ x.fillStyle='#2563eb';x.beginPath();x.arc(px,py,14,0,7);x.fill();
+ x.fillStyle='#fcd9b8';x.beginPath();x.arc(px,py-13,9,0,7);x.fill();
+ x.fillStyle='#dc2626';x.beginPath();x.arc(px,py-17,9,Math.PI,0);x.fill();
+ if(carrying){x.font='20px serif';x.fillText('📦',px+10,py-6)}
+ // HUD
+ x.fillStyle='rgba(10,15,35,.82)';x.fillRect(16,16,560,104);x.strokeStyle='#f59e0b';x.strokeRect(16,16,560,104);
+ x.fillStyle='#fbbf24';x.font='bold 24px system-ui';x.fillText('🔥 Emberfall Isle',32,48);
+ x.fillStyle='#fff';x.font='16px system-ui';
+ x.fillText(done?'🏆 Master Courier — quest chain complete!':'📜 '+(carrying?'Deliver to '+places[quests[qi].to].name:quests[qi].t),32,76);
+ x.fillText('🪙 '+gold+' gold   '+(P.vehicle?'🐴 Riding':'🚶 On foot')+'   Quest '+(Math.min(qi+1,5))+'/5',32,100);
+ x.fillStyle='rgba(10,15,35,.75)';x.fillRect(16,664,760,40);x.fillStyle='#e5e7eb';x.font='15px system-ui';x.fillText(msg,28,689);
+ // minimap
+ const mmx=1280-226,mmy=16;x.fillStyle='rgba(10,15,35,.85)';x.fillRect(mmx,mmy,210,160);x.strokeStyle='#f59e0b';x.strokeRect(mmx,mmy,210,160);
+ for(let j=0;j<30;j++)for(let i=0;i<42;i++){x.fillStyle=tileColor(height(i*100,j*100));x.fillRect(mmx+4+i*4.8,mmy+4+j*5,5,5.4)}
+ for(const p of places){x.fillStyle=p.c;x.beginPath();x.arc(mmx+4+p.x/W*202,mmy+4+p.y/H*150,4,0,7);x.fill()}
+ x.fillStyle='#fff';x.beginPath();x.arc(mmx+4+P.x/W*202,mmy+4+P.y/H*150,4.5,0,7);x.fill();x.strokeStyle='#dc2626';x.stroke();
+ if(showMap){x.fillStyle='rgba(5,8,20,.92)';x.fillRect(190,60,900,600);
+  for(let j=0;j<60;j++)for(let i=0;i<84;i++){x.fillStyle=tileColor(height(i*50,j*50));x.fillRect(210+i*10.4,80+j*9.3,11,10)}
+  x.font='bold 22px system-ui';x.fillStyle='#fff';x.fillText('🗺️ Emberfall Isle — full map (M to close)',230,72+0);
+  for(const p of places){const sx=210+p.x/W*874,sy=80+p.y/H*558;x.font='22px serif';x.fillText(p.icon,sx-11,sy);
+   x.font='bold 14px system-ui';x.fillStyle='#fff';x.fillText(p.name,sx+14,sy+4)}
+  x.fillStyle='#dc2626';x.beginPath();x.arc(210+P.x/W*874,80+P.y/H*558,7,0,7);x.fill()}
+ requestAnimationFrame(draw)}
+draw();
+</script></body></html>
